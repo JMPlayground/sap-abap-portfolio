@@ -587,6 +587,11 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
       if (!vals.includes(lit) && vals.some((v) => v.toUpperCase() === lit.toUpperCase())) H.push(`<code>'${esc(lit)}'</code> → 문자 값은 대소문자를 구분해요. 데이터에는 <code>'${esc(vals.find((v) => v.toUpperCase() === lit.toUpperCase()))}'</code> 로 들어 있어요.`);
       else if (!vals.includes(lit) && !/[%_]/.test(lit) && vals.some((v) => v.trim() === lit.trim() || v.replace(/^0+/, '') === lit.replace(/^0+/, ''))) H.push(`<code>'${esc(lit)}'</code> 값의 자릿수(앞의 0)나 공백을 데이터와 똑같이 맞춰 보세요.`);
     }
+    if (!u.into.corr && !u.star && u.items.length === comps.length) {
+      const nm = u.items.map((it) => it.alias || (it.k === 'col' ? it.ref.name : '?'));
+      const cn = comps.map((c) => c.n);
+      if (JSON.stringify([...nm].sort()) === JSON.stringify([...cn].sort()) && JSON.stringify(nm) !== JSON.stringify(cn)) H.push(`SELECT 필드 순서(${nm.map((x) => x.toLowerCase()).join(' → ')})가 결과 구조 순서(${cn.map((x) => x.toLowerCase()).join(' → ')})와 달라요. <code>INTO TABLE</code> 은 순서대로 담아요 → 순서를 맞추거나 <code>INTO CORRESPONDING FIELDS OF TABLE</code>`);
+    }
     if (H.length) return H;
     const onCols = (a) => a.from.joins.map((j) => { const n = []; const w = (c) => { if (!c) return; if (c.op === 'and' || c.op === 'or') { w(c.l); w(c.r); } else if (c.op === 'not') w(c.e); else [c.l, c.r].forEach((o) => o && o.k === 'col' && n.push(o.ref.name)); }; w(j.on); return n.sort().join(','); }).sort().join('|');
     if (u.from.joins.length && u.from.joins.length === s.from.joins.length && onCols(u) !== onCols(s)) H.push('JOIN 의 <code>ON</code> 조건을 확인해 보세요. 두 테이블에 <b>공통으로 있는 키 필드</b>끼리 연결해야 해요.');
@@ -878,31 +883,31 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
       hints: ['JOIN 으로 자재명을 붙이고 <code>GROUP BY b~maktx</code>, 합계에는 <code>AS total_amt</code>', '<code>SELECT b~maktx, SUM( a~netwr ) AS total_amt FROM ekpo AS a INNER JOIN makt AS b ON a~matnr = b~matnr GROUP BY _______ INTO TABLE @DATA(lt_sum).</code>'] },
 
     /* ---------- 심화 (테이블 구조 + JOIN) ---------- */
-    { cat: 'adv', lv: '고난도', note: '과목 <b>코드</b>(B01)가 아니라 과목 <b>이름</b>으로 조건이 주어졌어요. 이름은 어느 테이블에 있을까요?', q: "과목명이 <b>'ABAP기초'</b> 인 과목에서 <b>80점 이상</b> 받은 학생의 이름, 학과, 점수를 가져오세요.",
-      tables: [{ t: 'ZSTUDENT' }, { t: 'ZSCORE' }, { t: 'ZSUBJECT' }], given: types('ty_result', [['name', 'zstudent-name'], ['major', 'zstudent-major'], ['score', 'zscore-score']]) + 'DATA gt_result TYPE TABLE OF ty_result.',
-      target: { name: 'gt_result', kind: 'table', comps: cp('name', 'major', ['score', 1]) },
-      sol: "SELECT a~name a~major b~score FROM zstudent AS a INNER JOIN zscore AS b ON a~studid = b~studid INNER JOIN zsubject AS c ON b~subjid = c~subjid INTO TABLE gt_result WHERE c~subjname = 'ABAP기초' AND b~score >= 80.",
-      hints: ['이름은 ZSTUDENT, 점수는 ZSCORE, 과목명은 ZSUBJECT → 세 테이블이 다 필요해요. ZSCORE 가 가운데예요.', "<code>... INNER JOIN zsubject AS c ON b~subjid = c~subjid INTO TABLE gt_result WHERE c~subjname = '________' AND b~score >= 80.</code>"] },
-    { cat: 'adv', lv: '고난도', note: '결과 한 줄 = <b>고객 1명</b>. 예약(SBOOK)은 고객 1명당 여러 줄이에요.', q: '예약을 <b>2건 이상</b> 한 고객의 이름과 예약 건수를 가져오세요.',
-      tables: [{ t: 'SBOOK', cols: ['CARRID', 'CONNID', 'FLDATE', 'BOOKID', 'CUSTOMID'] }, { t: 'SCUSTOMER', cols: ['ID', 'NAME'] }], given: types('ty_cust', [['name', 'scustomer-name'], ['cnt', 'i']]) + 'DATA gt_cust TYPE TABLE OF ty_cust.',
-      target: { name: 'gt_cust', kind: 'table', comps: cp('name', ['cnt', 1]) },
-      sol: 'SELECT b~name COUNT(*) FROM sbook AS a INNER JOIN scustomer AS b ON a~customid = b~id INTO TABLE gt_cust GROUP BY b~id b~name HAVING COUNT(*) >= 2.',
-      hints: ['JOIN 으로 예약마다 고객 이름을 붙인 뒤 고객 단위로 묶어요. 묶은 뒤 조건은 <code>HAVING</code>', '<code>... ON a~customid = b~id INTO TABLE gt_cust GROUP BY b~id b~name HAVING COUNT(*) __ 2.</code>'] },
-    { cat: 'adv', lv: '고난도', note: '"없는 것"을 찾는 문제예요. INNER JOIN 으로는 예약 없는 항공편이 아예 사라져요.', q: '예약(SBOOK)이 <b>한 건도 없는</b> 항공편의 항공사 코드, 편명, 비행 날짜를 가져오세요.',
-      tables: [{ t: 'SFLIGHT', cols: ['CARRID', 'CONNID', 'FLDATE', 'SEATSOCC'] }, { t: 'SBOOK', cols: ['CARRID', 'CONNID', 'FLDATE', 'BOOKID'] }], given: types('ty_flight', [['carrid', 'sflight-carrid'], ['connid', 'sflight-connid'], ['fldate', 'sflight-fldate']]) + 'DATA gt_flight TYPE TABLE OF ty_flight.',
-      target: { name: 'gt_flight', kind: 'table', comps: cp('carrid', 'connid', 'fldate') },
-      sol: 'SELECT a~carrid a~connid a~fldate FROM sflight AS a LEFT OUTER JOIN sbook AS b ON a~carrid = b~carrid AND a~connid = b~connid AND a~fldate = b~fldate INTO TABLE gt_flight GROUP BY a~carrid a~connid a~fldate HAVING COUNT( b~bookid ) = 0.',
-      hints: ['항공편 키는 3개(CARRID, CONNID, FLDATE) → ON 조건도 3개. <code>LEFT OUTER JOIN</code> 후 예약 수가 0 인 것만 남겨요.', '<code>... LEFT OUTER JOIN sbook AS b ON a~carrid = b~carrid AND a~connid = b~connid AND a~fldate = b~fldate INTO TABLE gt_flight GROUP BY a~carrid a~connid a~fldate HAVING COUNT( b~bookid ) = _.</code>'] },
-    { cat: 'adv', lv: '고난도', note: '조건(자재유형)은 MARA, 이름은 MAKT, 금액은 EKPO 에 있어요. 결과 한 줄 = 자재 1개.', q: '<b>원자재(ROH)</b> 자재만 대상으로, <b>자재명별</b> 총 구매 금액을 구하세요.',
-      tables: [{ t: 'EKPO' }, { t: 'MARA' }, { t: 'MAKT' }], given: types('ty_sum', [['maktx', 'makt-maktx'], ['total_amt', 'ekpo-netwr']]) + 'DATA gt_sum TYPE TABLE OF ty_sum.',
-      target: { name: 'gt_sum', kind: 'table', comps: cp('maktx', ['total_amt', 1]) },
-      sol: "SELECT c~maktx SUM( a~netwr ) FROM ekpo AS a INNER JOIN mara AS b ON a~matnr = b~matnr INNER JOIN makt AS c ON a~matnr = c~matnr INTO TABLE gt_sum WHERE b~mtart = 'ROH' GROUP BY c~maktx.",
-      hints: ['EKPO 를 가운데 두고 MARA, MAKT 를 둘 다 <code>MATNR</code> 로 붙여요. 조건은 WHERE, 묶기는 자재명.', "<code>... INNER JOIN makt AS c ON a~matnr = c~matnr INTO TABLE gt_sum WHERE b~mtart = 'ROH' GROUP BY _______.</code>"] },
-    { cat: 'adv', lv: '고난도', note: '최종평가 4단계 테이블이에요. <b>공급 계약(VMEAL)에 등록돼 있고 단가가 0 보다 크며, 상태가 O 또는 G</b> 인 발주만 유효해요. (시험에선 SQL 집계가 금지였지만, SQL 로 풀면 이렇게 한 문장이에요) · 01 = 본인 번호', q: '<b>항공편별 유효 발주합</b>(발주수량 합계)을 구하세요.',
-      tables: [{ t: 'ZTD01MEALPO' }, { t: 'ZTD01VMEAL' }], given: types('ty_valid', [['carrid', 'ztd01mealpo-carrid'], ['connid', 'ztd01mealpo-connid'], ['fldate', 'ztd01mealpo-fldate'], ['valid_sum', 'i']]) + 'DATA gt_valid TYPE TABLE OF ty_valid.',
-      target: { name: 'gt_valid', kind: 'table', comps: cp('carrid', 'connid', 'fldate', ['valid_sum', 1]) },
-      sol: "SELECT a~carrid a~connid a~fldate SUM( a~zpoqty ) FROM ztd01mealpo AS a INNER JOIN ztd01vmeal AS b ON a~zvendid = b~zvendid AND a~carrid = b~carrid AND a~mealnumber = b~mealnumber INTO TABLE gt_valid WHERE a~zpostat IN ('O', 'G') AND b~zunitprice > 0 GROUP BY a~carrid a~connid a~fldate.",
-      hints: ['VMEAL 의 키는 3개(ZVENDID, CARRID, MEALNUMBER) → ON 도 3개 다 써야 행이 안 늘어나요. INNER JOIN 이라 계약 없는 발주(V009)는 자동으로 빠져요.', "<code>... ON a~zvendid = b~zvendid AND a~carrid = b~carrid AND a~mealnumber = b~mealnumber INTO TABLE gt_valid WHERE a~zpostat IN ( 'O', 'G' ) AND b~zunitprice > 0 GROUP BY a~carrid a~connid a~fldate.</code>"] },
+    { cat: 'adv', lv: '고난도', note: '💡 구조 필드 순서가 SELECT 순서와 달라요 → <code>INTO CORRESPONDING FIELDS OF TABLE</code> 로 <b>이름</b>을 맞춰 담아요. 집계 결과에는 <code>AS 필드명</code>. <br>과목 <b>코드</b>(B01)가 아니라 과목 <b>이름</b>으로 조건이 주어졌어요. 이름은 어느 테이블에 있을까요?', q: "과목명이 <b>'ABAP기초'</b> 인 과목에서 <b>80점 이상</b> 받은 학생의 이름, 학과, 점수를 가져오세요.",
+      tables: [{ t: 'ZSTUDENT' }, { t: 'ZSCORE' }, { t: 'ZSUBJECT' }], given: types('ty_result', [['score', 'zscore-score'], ['major', 'zstudent-major'], ['name', 'zstudent-name']]) + 'DATA gt_result TYPE TABLE OF ty_result.',
+      target: { name: 'gt_result', kind: 'table', comps: cp(['score', 1], 'major', 'name') },
+      sol: "SELECT a~name a~major b~score FROM zstudent AS a INNER JOIN zscore AS b ON a~studid = b~studid INNER JOIN zsubject AS c ON b~subjid = c~subjid INTO CORRESPONDING FIELDS OF TABLE gt_result WHERE c~subjname = 'ABAP기초' AND b~score >= 80.",
+      hints: ['이름은 ZSTUDENT, 점수는 ZSCORE, 과목명은 ZSUBJECT → 세 테이블이 다 필요해요. ZSCORE 가 가운데예요.', "<code>... INNER JOIN zsubject AS c ON b~subjid = c~subjid INTO CORRESPONDING FIELDS OF TABLE gt_result WHERE c~subjname = '________' AND b~score >= 80.</code>"] },
+    { cat: 'adv', lv: '고난도', note: '💡 구조 필드 순서가 SELECT 순서와 달라요 → <code>INTO CORRESPONDING FIELDS OF TABLE</code> 로 <b>이름</b>을 맞춰 담아요. 집계 결과에는 <code>AS 필드명</code>. <br>결과 한 줄 = <b>고객 1명</b>. 예약(SBOOK)은 고객 1명당 여러 줄이에요.', q: '예약을 <b>2건 이상</b> 한 고객의 이름과 예약 건수를 가져오세요.',
+      tables: [{ t: 'SBOOK', cols: ['CARRID', 'CONNID', 'FLDATE', 'BOOKID', 'CUSTOMID'] }, { t: 'SCUSTOMER', cols: ['ID', 'NAME'] }], given: types('ty_cust', [['cnt', 'i'], ['name', 'scustomer-name']]) + 'DATA gt_cust TYPE TABLE OF ty_cust.',
+      target: { name: 'gt_cust', kind: 'table', comps: cp(['cnt', 1], 'name') },
+      sol: 'SELECT b~name COUNT(*) AS cnt FROM sbook AS a INNER JOIN scustomer AS b ON a~customid = b~id INTO CORRESPONDING FIELDS OF TABLE gt_cust GROUP BY b~id b~name HAVING COUNT(*) >= 2.',
+      hints: ['JOIN 으로 예약마다 고객 이름을 붙인 뒤 고객 단위로 묶어요. 묶은 뒤 조건은 <code>HAVING</code>', '<code>SELECT b~name COUNT(*) AS cnt ... INTO CORRESPONDING FIELDS OF TABLE gt_cust GROUP BY b~id b~name HAVING COUNT(*) __ 2.</code>'] },
+    { cat: 'adv', lv: '고난도', note: '💡 구조 필드 순서가 SELECT 순서와 달라요 → <code>INTO CORRESPONDING FIELDS OF TABLE</code> 로 <b>이름</b>을 맞춰 담아요. 집계 결과에는 <code>AS 필드명</code>. <br>"없는 것"을 찾는 문제예요. INNER JOIN 으로는 예약 없는 항공편이 아예 사라져요.', q: '예약(SBOOK)이 <b>한 건도 없는</b> 항공편의 항공사 코드, 편명, 비행 날짜를 가져오세요.',
+      tables: [{ t: 'SFLIGHT', cols: ['CARRID', 'CONNID', 'FLDATE', 'SEATSOCC'] }, { t: 'SBOOK', cols: ['CARRID', 'CONNID', 'FLDATE', 'BOOKID'] }], given: types('ty_flight', [['fldate', 'sflight-fldate'], ['carrid', 'sflight-carrid'], ['connid', 'sflight-connid']]) + 'DATA gt_flight TYPE TABLE OF ty_flight.',
+      target: { name: 'gt_flight', kind: 'table', comps: cp('fldate', 'carrid', 'connid') },
+      sol: 'SELECT a~carrid a~connid a~fldate FROM sflight AS a LEFT OUTER JOIN sbook AS b ON a~carrid = b~carrid AND a~connid = b~connid AND a~fldate = b~fldate INTO CORRESPONDING FIELDS OF TABLE gt_flight GROUP BY a~carrid a~connid a~fldate HAVING COUNT( b~bookid ) = 0.',
+      hints: ['항공편 키는 3개(CARRID, CONNID, FLDATE) → ON 조건도 3개. <code>LEFT OUTER JOIN</code> 후 예약 수가 0 인 것만 남겨요.', '<code>... LEFT OUTER JOIN sbook AS b ON a~carrid = b~carrid AND a~connid = b~connid AND a~fldate = b~fldate INTO CORRESPONDING FIELDS OF TABLE gt_flight GROUP BY a~carrid a~connid a~fldate HAVING COUNT( b~bookid ) = _.</code>'] },
+    { cat: 'adv', lv: '고난도', note: '💡 구조 필드 순서가 SELECT 순서와 달라요 → <code>INTO CORRESPONDING FIELDS OF TABLE</code> 로 <b>이름</b>을 맞춰 담아요. 집계 결과에는 <code>AS 필드명</code>. <br>조건(자재유형)은 MARA, 이름은 MAKT, 금액은 EKPO 에 있어요. 결과 한 줄 = 자재 1개.', q: '<b>원자재(ROH)</b> 자재만 대상으로, <b>자재명별</b> 총 구매 금액을 구하세요.',
+      tables: [{ t: 'EKPO' }, { t: 'MARA' }, { t: 'MAKT' }], given: types('ty_sum', [['total_amt', 'ekpo-netwr'], ['maktx', 'makt-maktx']]) + 'DATA gt_sum TYPE TABLE OF ty_sum.',
+      target: { name: 'gt_sum', kind: 'table', comps: cp(['total_amt', 1], 'maktx') },
+      sol: "SELECT c~maktx SUM( a~netwr ) AS total_amt FROM ekpo AS a INNER JOIN mara AS b ON a~matnr = b~matnr INNER JOIN makt AS c ON a~matnr = c~matnr INTO CORRESPONDING FIELDS OF TABLE gt_sum WHERE b~mtart = 'ROH' GROUP BY c~maktx.",
+      hints: ['EKPO 를 가운데 두고 MARA, MAKT 를 둘 다 <code>MATNR</code> 로 붙여요. 조건은 WHERE, 묶기는 자재명.', "<code>SELECT c~maktx SUM( a~netwr ) AS total_amt ... INTO CORRESPONDING FIELDS OF TABLE gt_sum WHERE b~mtart = 'ROH' GROUP BY _______.</code>"] },
+    { cat: 'adv', lv: '고난도', note: '💡 구조 필드 순서가 SELECT 순서와 달라요 → <code>INTO CORRESPONDING FIELDS OF TABLE</code> 로 <b>이름</b>을 맞춰 담아요. 집계 결과에는 <code>AS 필드명</code>. <br>최종평가 4단계 테이블이에요. <b>공급 계약(VMEAL)에 등록돼 있고 단가가 0 보다 크며, 상태가 O 또는 G</b> 인 발주만 유효해요. (시험에선 SQL 집계가 금지였지만, SQL 로 풀면 이렇게 한 문장이에요) · 01 = 본인 번호', q: '<b>항공편별 유효 발주합</b>(발주수량 합계)을 구하세요.',
+      tables: [{ t: 'ZTD01MEALPO' }, { t: 'ZTD01VMEAL' }], given: types('ty_valid', [['valid_sum', 'i'], ['carrid', 'ztd01mealpo-carrid'], ['connid', 'ztd01mealpo-connid'], ['fldate', 'ztd01mealpo-fldate']]) + 'DATA gt_valid TYPE TABLE OF ty_valid.',
+      target: { name: 'gt_valid', kind: 'table', comps: cp(['valid_sum', 1], 'carrid', 'connid', 'fldate') },
+      sol: "SELECT a~carrid a~connid a~fldate SUM( a~zpoqty ) AS valid_sum FROM ztd01mealpo AS a INNER JOIN ztd01vmeal AS b ON a~zvendid = b~zvendid AND a~carrid = b~carrid AND a~mealnumber = b~mealnumber INTO CORRESPONDING FIELDS OF TABLE gt_valid WHERE a~zpostat IN ('O', 'G') AND b~zunitprice > 0 GROUP BY a~carrid a~connid a~fldate.",
+      hints: ['VMEAL 의 키는 3개(ZVENDID, CARRID, MEALNUMBER) → ON 도 3개 다 써야 행이 안 늘어나요. INNER JOIN 이라 계약 없는 발주(V009)는 자동으로 빠져요.', "<code>SELECT ... SUM( a~zpoqty ) AS valid_sum ... ON a~zvendid = b~zvendid AND a~carrid = b~carrid AND a~mealnumber = b~mealnumber INTO CORRESPONDING FIELDS OF TABLE gt_valid WHERE a~zpostat IN ( 'O', 'G' ) AND b~zunitprice > 0 GROUP BY a~carrid a~connid a~fldate.</code>"] },
   ];
   P.forEach((p, i) => (p.no = i + 1));
   G.MASTER = MASTER; G.PROBLEMS = P;
