@@ -1,6 +1,6 @@
 # ABAP SQL 30제
 
-SAP CODE 아카데미 멘토링(1:2)에서 멘티 연습용으로 만든 **Open SQL 문제 카드** 웹페이지입니다. (클래식 30문제 + 뉴 ABAP 5문제)
+SAP CODE 아카데미 멘토링(1:2)에서 멘티 연습용으로 만든 **Open SQL 문제 카드** 웹페이지입니다. (클래식 30문제 + 뉴 ABAP 5문제 + 심화 5문제)
 `index.html` 하나로 동작하며, 브라우저에서 열면 바로 풀 수 있습니다.
 
 ![Quiz Card](images/01_quiz_card.png)
@@ -12,6 +12,7 @@ SAP CODE 아카데미 멘토링(1:2)에서 멘티 연습용으로 만든 **Open 
 | 16–25 | 학생 | ZSTUDENT · ZSUBJECT · ZSCORE | 기본 조회 → MAX/MIN · AVG · JOIN · 학과별 평균 · LEFT OUTER JOIN |
 | 26–30 | 모듈 | MARA · MAKT · EKPO (MM), BKPF (FI) | 한글 컬럼 설명으로 업무 테이블 맛보기 |
 | 31–35 | 뉴 ABAP | SFLIGHT · SCARR · SPFLI · ZSTUDENT · EKPO/MAKT | 콤마 구분 · `@` 호스트 변수 · `@DATA( )` 인라인 선언 · 집계 별칭 |
+| 36–40 | 심화 | 학생 · 항공(SBOOK/SFLIGHT) · MM(EKPO/MARA/MAKT) · 최종평가 MEALPO/VMEAL | 3개 테이블 JOIN · 다중 키 ON · 없는 것 찾기(LEFT JOIN + HAVING) · 유효 발주합 |
 
 ## 채점 방식
 - 입력한 SELECT문을 문제 테이블에 **직접 실행**해서 기대 결과와 비교합니다. 형식이 달라도 결과가 같으면 정답입니다.

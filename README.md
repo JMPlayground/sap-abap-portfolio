@@ -20,7 +20,7 @@ SAP ECC에서 개발한 ABAP 프로그램과 SAPUI5 앱을 모아 둔 저장소�
 
 회사 근처 맛집 기록으로 점심 메뉴를 골라주는 SAPUI5 모바일 웹앱입니다. (5인 팀 · 랜덤 추천 화면과 데이터 설계 담당)
 
-### ABAP SQL 35제 · [보기](mentoring/abap-sql-quiz)
+### ABAP SQL 40제 · [보기](mentoring/abap-sql-quiz)
 
 [![Quiz](mentoring/abap-sql-quiz/images/01_quiz_card.png)](mentoring/abap-sql-quiz)
 

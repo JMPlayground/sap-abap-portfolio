@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ABAP SQL 30제</title>
+<title>ABAP SQL 연습 프로그램</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -606,7 +606,7 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
       else if (diff.length) {
         diff.forEach((i) => {
           const si = s.items[i];
-          if (si && si.k === 'agg') H.push(`<code>${comps[i].n.toLowerCase()}</code> 값이 달라요 → 집계함수 종류(${si.fn === 'COUNT' ? 'COUNT' : 'SUM / AVG / MAX / MIN'})나 대상 필드, GROUP BY 기준을 확인해 보세요.`);
+          if (si && si.k === 'agg') H.push(`<code>${comps[i].n.toLowerCase()}</code> 값이 달라요 → 집계에 들어가는 행을 거르는 <b>WHERE 조건</b>, 집계함수 종류(${si.fn === 'COUNT' ? 'COUNT' : 'SUM / AVG / MAX / MIN'})와 대상 필드, GROUP BY 기준을 확인해 보세요.`);
           else H.push(`<code>${comps[i].n.toLowerCase()}</code> 열의 값이 달라요 → 다른 필드를 SELECT 했거나 WHERE / ON 조건이 달라요.`);
         });
       } else H.push('각 열의 값은 맞는데 <b>짝이 안 맞아요</b> → JOIN의 ON 연결 조건(어떤 필드끼리 연결?)을 확인해 보세요.');
@@ -680,6 +680,11 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
     EKPO: { label: '구매오더 품목 (MM)', cols: [K('EBELN', '구매오더번호'), K('EBELP', '품목번호'), C('MATNR', '자재번호'), C('MENGE', '수량', NUM), C('NETWR', '금액(원)', NUM)], rows: [
       ['4500000001', '00010', 'M-100', 100, 50000], ['4500000001', '00020', 'M-200', 20, 80000], ['4500000002', '00010', 'M-100', 50, 25000],
       ['4500000002', '00020', 'M-400', 10, 120000], ['4500000003', '00010', 'M-200', 30, 120000]] },
+    ZTD01MEALPO: { label: '항공편별 기내식 발주 대장 (시험)', cols: [K('CARRID', '항공사 코드'), K('CONNID', '편명'), K('FLDATE', '출발일'), K('MEALNUMBER', '기내식 번호'), K('ZVENDID', '공급업체'), C('ZPOQTY', '발주수량', NUM), C('ZPOSTAT', '상태(N/O/G)')], rows: [
+      ['LH', '0400', '20261210', '0001', 'V001', 200, 'O'], ['LH', '0400', '20261210', '0002', 'V001', 150, 'G'], ['LH', '0400', '20261210', '0003', 'V002', 50, 'N'], ['LH', '0400', '20261210', '0004', 'V009', 30, 'O'],
+      ['LH', '0402', '20261214', '0001', 'V001', 300, 'O'], ['LH', '0402', '20261214', '0003', 'V002', 120, 'G'], ['UA', '0941', '20261212', '0001', 'V003', 60, 'G'], ['UA', '0941', '20261212', '0002', 'V003', 40, 'O']] },
+    ZTD01VMEAL: { label: '업체별 공급 가능 기내식 (시험)', cols: [K('ZVENDID', '공급업체'), K('CARRID', '항공사 코드'), K('MEALNUMBER', '기내식 번호'), C('ZUNITPRICE', '단가', { num: true, dec: 2 })], rows: [
+      ['V001', 'LH', '0001', 12], ['V001', 'LH', '0002', 15], ['V002', 'LH', '0003', 10], ['V003', 'UA', '0001', 9], ['V003', 'UA', '0002', 0]] },
     BKPF: { label: '회계전표 헤더 (FI)', cols: [K('BUKRS', '회사코드'), K('BELNR', '전표번호'), K('GJAHR', '회계연도'), C('BLART', '전표유형'), C('BLDAT', '증빙일')], rows: [
       ['1000', '1900000001', '2026', 'KR', '20261102'], ['1000', '1900000002', '2026', 'SA', '20261105'], ['1000', '1900000003', '2026', 'KR', '20261110'], ['1000', '1900000004', '2026', 'DR', '20261115']] },
   };
@@ -871,6 +876,33 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
       target: { name: 'lt_sum', kind: 'table', inline: true, comps: cp('maktx', ['total_amt', 1]) },
       sol: 'SELECT b~maktx, SUM( a~netwr ) AS total_amt FROM ekpo AS a INNER JOIN makt AS b ON a~matnr = b~matnr GROUP BY b~maktx INTO TABLE @DATA(lt_sum).',
       hints: ['JOIN 으로 자재명을 붙이고 <code>GROUP BY b~maktx</code>, 합계에는 <code>AS total_amt</code>', '<code>SELECT b~maktx, SUM( a~netwr ) AS total_amt FROM ekpo AS a INNER JOIN makt AS b ON a~matnr = b~matnr GROUP BY _______ INTO TABLE @DATA(lt_sum).</code>'] },
+
+    /* ---------- 심화 (테이블 구조 + JOIN) ---------- */
+    { cat: 'adv', lv: '고난도', note: '과목 <b>코드</b>(B01)가 아니라 과목 <b>이름</b>으로 조건이 주어졌어요. 이름은 어느 테이블에 있을까요?', q: "과목명이 <b>'ABAP기초'</b> 인 과목에서 <b>80점 이상</b> 받은 학생의 이름, 학과, 점수를 가져오세요.",
+      tables: [{ t: 'ZSTUDENT' }, { t: 'ZSCORE' }, { t: 'ZSUBJECT' }], given: types('ty_result', [['name', 'zstudent-name'], ['major', 'zstudent-major'], ['score', 'zscore-score']]) + 'DATA gt_result TYPE TABLE OF ty_result.',
+      target: { name: 'gt_result', kind: 'table', comps: cp('name', 'major', ['score', 1]) },
+      sol: "SELECT a~name a~major b~score FROM zstudent AS a INNER JOIN zscore AS b ON a~studid = b~studid INNER JOIN zsubject AS c ON b~subjid = c~subjid INTO TABLE gt_result WHERE c~subjname = 'ABAP기초' AND b~score >= 80.",
+      hints: ['이름은 ZSTUDENT, 점수는 ZSCORE, 과목명은 ZSUBJECT → 세 테이블이 다 필요해요. ZSCORE 가 가운데예요.', "<code>... INNER JOIN zsubject AS c ON b~subjid = c~subjid INTO TABLE gt_result WHERE c~subjname = '________' AND b~score >= 80.</code>"] },
+    { cat: 'adv', lv: '고난도', note: '결과 한 줄 = <b>고객 1명</b>. 예약(SBOOK)은 고객 1명당 여러 줄이에요.', q: '예약을 <b>2건 이상</b> 한 고객의 이름과 예약 건수를 가져오세요.',
+      tables: [{ t: 'SBOOK', cols: ['CARRID', 'CONNID', 'FLDATE', 'BOOKID', 'CUSTOMID'] }, { t: 'SCUSTOMER', cols: ['ID', 'NAME'] }], given: types('ty_cust', [['name', 'scustomer-name'], ['cnt', 'i']]) + 'DATA gt_cust TYPE TABLE OF ty_cust.',
+      target: { name: 'gt_cust', kind: 'table', comps: cp('name', ['cnt', 1]) },
+      sol: 'SELECT b~name COUNT(*) FROM sbook AS a INNER JOIN scustomer AS b ON a~customid = b~id INTO TABLE gt_cust GROUP BY b~id b~name HAVING COUNT(*) >= 2.',
+      hints: ['JOIN 으로 예약마다 고객 이름을 붙인 뒤 고객 단위로 묶어요. 묶은 뒤 조건은 <code>HAVING</code>', '<code>... ON a~customid = b~id INTO TABLE gt_cust GROUP BY b~id b~name HAVING COUNT(*) __ 2.</code>'] },
+    { cat: 'adv', lv: '고난도', note: '"없는 것"을 찾는 문제예요. INNER JOIN 으로는 예약 없는 항공편이 아예 사라져요.', q: '예약(SBOOK)이 <b>한 건도 없는</b> 항공편의 항공사 코드, 편명, 비행 날짜를 가져오세요.',
+      tables: [{ t: 'SFLIGHT', cols: ['CARRID', 'CONNID', 'FLDATE', 'SEATSOCC'] }, { t: 'SBOOK', cols: ['CARRID', 'CONNID', 'FLDATE', 'BOOKID'] }], given: types('ty_flight', [['carrid', 'sflight-carrid'], ['connid', 'sflight-connid'], ['fldate', 'sflight-fldate']]) + 'DATA gt_flight TYPE TABLE OF ty_flight.',
+      target: { name: 'gt_flight', kind: 'table', comps: cp('carrid', 'connid', 'fldate') },
+      sol: 'SELECT a~carrid a~connid a~fldate FROM sflight AS a LEFT OUTER JOIN sbook AS b ON a~carrid = b~carrid AND a~connid = b~connid AND a~fldate = b~fldate INTO TABLE gt_flight GROUP BY a~carrid a~connid a~fldate HAVING COUNT( b~bookid ) = 0.',
+      hints: ['항공편 키는 3개(CARRID, CONNID, FLDATE) → ON 조건도 3개. <code>LEFT OUTER JOIN</code> 후 예약 수가 0 인 것만 남겨요.', '<code>... LEFT OUTER JOIN sbook AS b ON a~carrid = b~carrid AND a~connid = b~connid AND a~fldate = b~fldate INTO TABLE gt_flight GROUP BY a~carrid a~connid a~fldate HAVING COUNT( b~bookid ) = _.</code>'] },
+    { cat: 'adv', lv: '고난도', note: '조건(자재유형)은 MARA, 이름은 MAKT, 금액은 EKPO 에 있어요. 결과 한 줄 = 자재 1개.', q: '<b>원자재(ROH)</b> 자재만 대상으로, <b>자재명별</b> 총 구매 금액을 구하세요.',
+      tables: [{ t: 'EKPO' }, { t: 'MARA' }, { t: 'MAKT' }], given: types('ty_sum', [['maktx', 'makt-maktx'], ['total_amt', 'ekpo-netwr']]) + 'DATA gt_sum TYPE TABLE OF ty_sum.',
+      target: { name: 'gt_sum', kind: 'table', comps: cp('maktx', ['total_amt', 1]) },
+      sol: "SELECT c~maktx SUM( a~netwr ) FROM ekpo AS a INNER JOIN mara AS b ON a~matnr = b~matnr INNER JOIN makt AS c ON a~matnr = c~matnr INTO TABLE gt_sum WHERE b~mtart = 'ROH' GROUP BY c~maktx.",
+      hints: ['EKPO 를 가운데 두고 MARA, MAKT 를 둘 다 <code>MATNR</code> 로 붙여요. 조건은 WHERE, 묶기는 자재명.', "<code>... INNER JOIN makt AS c ON a~matnr = c~matnr INTO TABLE gt_sum WHERE b~mtart = 'ROH' GROUP BY _______.</code>"] },
+    { cat: 'adv', lv: '고난도', note: '최종평가 4단계 테이블이에요. <b>공급 계약(VMEAL)에 등록돼 있고 단가가 0 보다 크며, 상태가 O 또는 G</b> 인 발주만 유효해요. (시험에선 SQL 집계가 금지였지만, SQL 로 풀면 이렇게 한 문장이에요) · 01 = 본인 번호', q: '<b>항공편별 유효 발주합</b>(발주수량 합계)을 구하세요.',
+      tables: [{ t: 'ZTD01MEALPO' }, { t: 'ZTD01VMEAL' }], given: types('ty_valid', [['carrid', 'ztd01mealpo-carrid'], ['connid', 'ztd01mealpo-connid'], ['fldate', 'ztd01mealpo-fldate'], ['valid_sum', 'i']]) + 'DATA gt_valid TYPE TABLE OF ty_valid.',
+      target: { name: 'gt_valid', kind: 'table', comps: cp('carrid', 'connid', 'fldate', ['valid_sum', 1]) },
+      sol: "SELECT a~carrid a~connid a~fldate SUM( a~zpoqty ) FROM ztd01mealpo AS a INNER JOIN ztd01vmeal AS b ON a~zvendid = b~zvendid AND a~carrid = b~carrid AND a~mealnumber = b~mealnumber INTO TABLE gt_valid WHERE a~zpostat IN ('O', 'G') AND b~zunitprice > 0 GROUP BY a~carrid a~connid a~fldate.",
+      hints: ['VMEAL 의 키는 3개(ZVENDID, CARRID, MEALNUMBER) → ON 도 3개 다 써야 행이 안 늘어나요. INNER JOIN 이라 계약 없는 발주(V009)는 자동으로 빠져요.', "<code>... ON a~zvendid = b~zvendid AND a~carrid = b~carrid AND a~mealnumber = b~mealnumber INTO TABLE gt_valid WHERE a~zpostat IN ( 'O', 'G' ) AND b~zunitprice > 0 GROUP BY a~carrid a~connid a~fldate.</code>"] },
   ];
   P.forEach((p, i) => (p.no = i + 1));
   G.MASTER = MASTER; G.PROBLEMS = P;
@@ -880,7 +912,7 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
 <script>
 {
 const E = window.Engine, P = window.PROBLEMS, M = window.MASTER;
-const CAT = { air: '항공사', stu: '학생', mod: '모듈 · MM/FI', new: '뉴 ABAP' };
+const CAT = { air: '항공사', stu: '학생', mod: '모듈 · MM/FI', new: '뉴 ABAP', adv: '심화' };
 const KEY = '<svg class="keyico" viewBox="0 0 16 16" aria-label="키 필드"><circle cx="5" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 8h7M12.5 8v3M15 8v2.2" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>';
 let st = { cur: 0, ans: {}, solved: {} };
 try { const s = JSON.parse(localStorage.getItem('abap-sql-30') || 'null'); if (s && typeof s === 'object') st = { ...st, ...s }; } catch (e) {}
@@ -900,7 +932,7 @@ function compsMeta(p, tables) {
     let src = null;
     for (const t of tables) { const f = t.cols.find((x) => x.n === c.n); if (f) { src = f; break; } }
     const base = src ? { l: src.l, num: src.num, dec: src.dec } : {};
-    const extra = { CNT: '개수', TOTAL_OCC: '예약 좌석 합계', MAX_SCORE: '최고 점수', MIN_SCORE: '최저 점수', AVG_SCORE: '평균 점수', TOTAL_QTY: '총 수량', TOTAL_AMT: '금액 합계' }[c.n];
+    const extra = { CNT: '개수', TOTAL_OCC: '예약 좌석 합계', MAX_SCORE: '최고 점수', MIN_SCORE: '최저 점수', AVG_SCORE: '평균 점수', TOTAL_QTY: '총 수량', TOTAL_AMT: '금액 합계', VALID_SUM: '유효 발주합' }[c.n];
     return { n: c.n, l: extra || base.l || '', num: c.num, dec: c.dec ?? base.dec };
   });
 }
@@ -973,7 +1005,7 @@ function check() {
 }
 function fillJump() {
   const sel = document.getElementById('jump');
-  sel.innerHTML = P.map((p, i) => `<option value="${i}">${String(p.no).padStart(2, '0')} · ${{ air: '항공사', stu: '학생', mod: '모듈', new: '뉴 ABAP' }[p.cat]}${st.solved[p.no] ? ' ✓' : ''}</option>`).join('');
+  sel.innerHTML = P.map((p, i) => `<option value="${i}">${String(p.no).padStart(2, '0')} · ${{ air: '항공사', stu: '학생', mod: '모듈', new: '뉴 ABAP', adv: '심화' }[p.cat]}${st.solved[p.no] ? ' ✓' : ''}</option>`).join('');
   sel.value = st.cur;
 }
 const go = (i) => { st.cur = Math.max(0, Math.min(P.length - 1, i)); save(); render(); window.scrollTo({ top: 0 }); };
