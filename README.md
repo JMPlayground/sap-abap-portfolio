@@ -30,6 +30,14 @@ SAP ECC에서 개발한 ABAP 프로그램과 SAPUI5 앱을 모아 둔 저장소�
 
 회사 근처 맛집 기록으로 점심 메뉴를 골라주는 SAPUI5 모바일 웹앱입니다. (5인 팀 · 랜덤 추천 화면과 데이터 설계 담당)
 
+### Claude Code × SAP MCP 연동 · [보기](projects/claude-code-sap-mcp)
+
+Claude Code에 MCP 서버를 붙여 SAP ECC의 ABAP 소스를 자연어로 조회 · 분석하는 개발 환경입니다. (개인 작업)
+
+- 오픈소스 MCP 서버 3종을 직접 연결해 비교
+- 쓰기 시 `invalid lock handle` 오류의 원인을 SAP 릴리스별 세션 처리 차이까지 추적
+- 구버전 ECC에서 쓰기가 가능한 RFC 연결 방식 조사
+
 ### ABAP SQL 40제 · [보기](mentoring/abap-sql-quiz)
 
 [![Quiz](mentoring/abap-sql-quiz/images/01_quiz_card.png)](mentoring/abap-sql-quiz)
