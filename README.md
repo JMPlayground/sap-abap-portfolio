@@ -38,11 +38,11 @@ Claude Code에 MCP 서버를 붙여 SAP ECC의 ABAP 소스를 자연어로 조�
 - 쓰기 시 `invalid lock handle` 오류의 원인을 SAP 릴리스별 세션 처리 차이까지 추적
 - 구버전 ECC에서 쓰기가 가능한 RFC 연결 방식 조사
 
-### ABAP SQL 40제 · [보기](mentoring/abap-sql-quiz)
+### ABAP SQL 50제 · [보기](mentoring/abap-sql-quiz)
 
 [![Quiz](mentoring/abap-sql-quiz/images/01_quiz_card.png)](mentoring/abap-sql-quiz)
 
-SAP CODE 멘토링에서 멘티 연습용으로 만든 Open SQL 문제 웹페이지입니다. 입력한 SELECT문을 실제로 실행해 결과로 채점합니다.
+SAP CODE 멘토링에서 멘티 연습용으로 만든 Open SQL 문제 웹페이지입니다. 입력한 SELECT · DB 변경 문장을 실제로 실행해 결과로 채점합니다.
 
 ## 그 밖의 자료
 

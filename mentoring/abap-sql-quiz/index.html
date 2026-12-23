@@ -87,6 +87,9 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
 .fb .notes{margin-top:8px;font-size:14px;color:var(--mute)}
 .hint{margin-top:12px;font-size:15px;border-left:3px solid var(--brick);padding:6px 0 6px 12px;display:none}
 .hint.show{display:block}
+tr.ins td{background:var(--tealbg)}tr.upd td{background:var(--amberbg)}
+.dmlst{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute);margin:8px 0 0}.dmlst b{color:var(--ink);font-family:"JetBrains Mono",monospace}
+.sw{display:inline-block;width:11px;height:11px;border-radius:2px;vertical-align:-1px;margin-right:4px;border:1px solid var(--rule)}
 .hint b.t{display:block;font-size:13px;color:var(--mute);font-weight:600}
 .ans pre{margin:6px 0 0;padding:10px 12px;background:#fff;border:1px solid var(--rule);border-left:4px solid var(--gut);border-radius:4px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;color:#000}
 .bottom{display:flex;justify-content:space-between;gap:8px;margin-top:16px}
@@ -153,7 +156,7 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
         const map = { '=<': '<=', '=>': '>=', '><': '<>' };
         t.push({ t: 'op', v: map[two] || two, raw: two }); i += 2; continue;
       }
-      if ('=<>(),*~.-@'.includes(c)) { t.push({ t: c === '.' ? 'dot' : 'op', v: c, raw: c }); i++; continue; }
+      if ('=<>(),*~.-@+'.includes(c)) { t.push({ t: c === '.' ? 'dot' : 'op', v: c, raw: c }); i++; continue; }
       err(`알 수 없는 문자 '${esc(c)}' 가 있어요.`);
     }
     return t;
@@ -164,7 +167,8 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
     const NEW = mode === 'new';
     if (!src.trim()) err('SQL을 입력해 주세요.');
     const noStr = stripStrings(src);
-    if (!NEW && /@/.test(noStr)) err('클래식 문법 문제예요. <code>@</code> 없이 써 주세요. (예: <code>INTO TABLE gt_flight</code>)');
+    const isDml = /^\s*(INSERT|UPDATE|MODIFY|DELETE)\b/i.test(src.replace(/^(\s*("[^\n]*|\*[^\n]*)\n)*/, ''));
+    if (!NEW && /@/.test(noStr)) err(isDml ? '클래식 문법 문제예요. <code>@</code> 없이 써 주세요. (예: <code>INSERT zstudent FROM gs_student.</code>)' : '클래식 문법 문제예요. <code>@</code> 없이 써 주세요. (예: <code>INTO TABLE gt_flight</code>)');
     if (!NEW && /\bDATA\s*\(/i.test(noStr)) err('클래식 문법에서는 인라인 선언 <code>DATA( )</code> 를 쓰지 않아요. 문제에 선언된 변수를 INTO 뒤에 쓰세요.');
     if (/"[^"\n]*"/.test(src)) err('ABAP에서 문자 값은 작은따옴표 <code>\'LH\'</code> 로 감싸요. 큰따옴표 <code>"</code> 는 주석 기호예요.');
     const T = tokenize(src);
@@ -254,6 +258,90 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
       if (isKw('AS')) { p++; tr.alias = ident('별명').v; }
       return tr;
     }
+
+    function parseDml() {
+      const d = { dml: peek().v, table: null, src: null, set: null, where: null, accDup: false, hasDot: false };
+      p++;
+      const RES = ['FROM', 'SET', 'WHERE', 'TABLE', 'INTO', 'VALUES'];
+      const tname = () => {
+        const x = peek();
+        if (!x || x.t !== 'id' || RES.includes(x.v)) err(`${near()}에서 바꿀 <b>DB 테이블 이름</b>이 와야 해요.`);
+        p++;
+        if (isKw('AS')) err('DB 변경 문장에서는 테이블 별명(AS)을 쓰지 않아요.');
+        return { name: x.v, raw: x.raw };
+      };
+      const srcRef = () => {
+        let kind = 'wa';
+        if (isKw('TABLE')) { kind = 'itab'; p++; }
+        if (isOp('@')) p++;
+        const x = ident(kind === 'itab' ? '인터널 테이블' : '구조(work area)');
+        return { kind, name: x.v, raw: x.raw };
+      };
+      if (d.dml === 'INSERT') {
+        if (isKw('INTO')) {
+          p++; d.table = tname();
+          expectKw('VALUES', '<code>INSERT INTO dbtab VALUES wa</code> 형태예요.');
+          d.src = srcRef();
+          if (d.src.kind === 'itab') err('<code>VALUES</code> 뒤에는 구조 하나만 와요. 여러 줄은 <code>INSERT dbtab FROM TABLE itab</code> 로 써요.');
+        } else {
+          d.table = tname();
+          if (isKw('VALUES')) err('VALUES 를 쓸 땐 <code>INSERT INTO dbtab VALUES wa</code> 처럼 INTO 가 필요해요. 보통은 <code>INSERT dbtab FROM wa</code> 로 써요.');
+          if (isKw('SET')) err('INSERT 에는 SET 을 쓰지 않아요. 넣을 값을 구조에 담아서 <code>INSERT dbtab FROM wa</code> 로 써요.');
+          expectKw('FROM', '<code>INSERT dbtab FROM wa</code> 형태예요.');
+          d.src = srcRef();
+        }
+        if (isKw('ACCEPTING')) { p++; expectKw('DUPLICATE'); expectKw('KEYS'); d.accDup = true; }
+      } else if (d.dml === 'UPDATE') {
+        d.table = tname();
+        if (isKw('SET')) {
+          p++; d.set = [];
+          for (;;) {
+            if (isOp(',')) { p++; continue; }
+            const x = peek();
+            if (!x || x.t === 'dot' || isKw('WHERE')) break;
+            if (x.t !== 'id') err(`${near()}: SET 뒤에는 <code>필드 = 값</code> 이 와요.`);
+            const col = colref();
+            if (!isOp('=')) err(`<code>${esc(col.raw)}</code> 뒤에 <code>=</code> 가 필요해요. 예: <code>SET 필드 = 값</code>`);
+            p++;
+            let e = operand();
+            while (isOp('+') || isOp('-')) { const op = peek().v; p++; e = { k: 'bin', op, l: e, r: operand() }; }
+            d.set.push({ col, e });
+          }
+          if (!d.set.length) err('SET 뒤에 바꿀 <code>필드 = 값</code> 을 적어 주세요.');
+        } else if (isKw('FROM')) { p++; d.src = srcRef(); }
+        else err('<code>UPDATE dbtab SET 필드 = 값 WHERE 조건</code> 또는 <code>UPDATE dbtab FROM wa</code> 형태예요.');
+        if (isKw('WHERE')) {
+          if (d.src) err('<code>FROM wa</code> 로 바꿀 때는 WHERE 를 쓰지 않아요. 구조에 들어 있는 <b>키 값</b>으로 바꿀 줄을 찾아요.');
+          p++; d.where = cond();
+        }
+      } else if (d.dml === 'MODIFY') {
+        d.table = tname();
+        if (isKw('SET')) err('MODIFY 에는 SET 을 쓰지 않아요. 필드 일부만 바꾸려면 <code>UPDATE dbtab SET ...</code> 를 써요.');
+        expectKw('FROM', '<code>MODIFY dbtab FROM wa</code> 또는 <code>MODIFY dbtab FROM TABLE itab</code> 형태예요.');
+        d.src = srcRef();
+        if (isKw('WHERE')) err('MODIFY 에는 WHERE 를 쓰지 않아요. 구조의 키 값으로 찾아서 있으면 UPDATE, 없으면 INSERT 해요.');
+      } else {
+        if (isKw('FROM')) {
+          p++; d.table = tname();
+          if (isKw('FROM')) err('<code>DELETE FROM dbtab FROM wa</code> 가 아니라 <code>DELETE dbtab FROM wa</code> 예요.');
+          if (isKw('WHERE')) { p++; d.where = cond(); }
+        } else {
+          d.table = tname();
+          if (isKw('WHERE')) err('조건으로 지울 땐 <code>DELETE FROM dbtab WHERE ...</code> 처럼 <b>FROM 이 테이블 앞</b>에 와요.');
+          expectKw('FROM', '<code>DELETE FROM dbtab WHERE ...</code> 또는 <code>DELETE dbtab FROM wa</code> 형태예요.');
+          d.src = srcRef();
+        }
+      }
+      const x = peek();
+      if (x && x.t === 'dot') { d.hasDot = true; p++; if (peek()) err('SQL 문장 하나만 입력해 주세요. 마침표(.) 뒤에 다른 내용이 있어요.'); }
+      else if (x) {
+        if (x.t === 'op' && x.v === '-') err('SQL 안에서 테이블과 필드는 <code>-</code> 가 아니라 <code>~</code> 로 연결해요.');
+        if (isKw('WHERE')) err('이 문장 형태에는 WHERE 를 쓸 수 없어요.');
+        err(`${near()}에서 문장을 이해하지 못했어요. 순서나 철자를 확인해 주세요.`);
+      }
+      return d;
+    }
+    if (isDml) return parseDml();
 
     expectKw('SELECT', 'SQL은 <code>SELECT</code> 로 시작해요.');
     if (isKw('SINGLE')) { ast.single = true; p++; }
@@ -622,6 +710,164 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
     return H;
   }
 
+  /* ---------- DML (INSERT / UPDATE / MODIFY / DELETE) ---------- */
+  function runDml(d, tables, prob) {
+    const tbl = tables.find((t) => t.name === d.table.name);
+    if (!tbl) err(`<code>${esc(d.table.raw)}</code> 테이블은 이 문제에 없어요. 쓸 수 있는 테이블: ${tables.map((t) => '<code>' + t.name.toLowerCase() + '</code>').join(', ')}`);
+    const cols = tbl.cols, keys = cols.filter((c) => c.key);
+    const vars = prob.vars || {}, data = prob.data || {};
+    const rows = tbl.rows.map((r) => ({ ...r }));
+    const kOf = (r) => JSON.stringify(keys.map((c) => String(r[c.n] ?? '')));
+    const colOf = (ref) => {
+      if (ref.q && ref.q !== tbl.name) err(`<code>${esc(ref.raw)}</code>: DB 변경 문장에서는 필드 이름만 써요. (별명 없음)`);
+      const c = cols.find((x) => x.n === ref.name);
+      if (!c) {
+        if (/-\d/.test(ref.name)) err(`<code>${esc(ref.raw)}</code>: 계산할 땐 연산자 앞뒤를 띄어 써요. 예: <code>${esc(ref.raw.replace(/-(\d)/, ' - $1'))}</code>`);
+        if (/-/.test(ref.name)) err(`SQL 안에서는 <code>${esc(ref.raw)}</code> 처럼 <code>-</code> 를 쓰지 않아요. 구조 전체를 넣을 땐 <code>FROM wa</code>, 값 하나는 변수로 받아서 써요.`);
+        if (allValues(tables).some((v) => String(v).toUpperCase() === ref.name)) err(`<code>${esc(ref.raw)}</code> 는 필드가 아니라 값처럼 보여요. 문자 값은 작은따옴표로 감싸요: <code>'${esc(ref.raw)}'</code>`);
+        err(`<code>${esc(ref.raw)}</code> 라는 필드가 <code>${tbl.name.toLowerCase()}</code> 에 없어요. 쓸 수 있는 필드 → ${cols.map((x) => x.n.toLowerCase()).join(' ')}`);
+      }
+      return c;
+    };
+    const ev = (o, row) => {
+      if (o.k === 'lit') return o.v;
+      if (o.k === 'host') { if (vars[o.name] === undefined) err(`<code>@${esc(o.raw)}</code> 변수는 선언되지 않았어요.`); return vars[o.name]; }
+      if (o.k === 'bin') {
+        const a = Number(ev(o.l, row)), b = Number(ev(o.r, row));
+        if (isNaN(a) || isNaN(b)) err('<code>+</code>, <code>-</code> 계산은 숫자 필드에만 쓸 수 있어요.');
+        return Math.round((o.op === '+' ? a + b : a - b) * 100) / 100;
+      }
+      if (o.k === 'agg') err('DB 변경 문장에는 집계함수를 쓸 수 없어요.');
+      if (o.k === 'col') {
+        if (!o.ref.q && vars[o.ref.name] !== undefined) {
+          if (prob.mode === 'new') err(`<code>${esc(o.ref.raw)}</code> 는 ABAP 변수예요. 뉴 문법에서는 <code>@${esc(o.ref.raw)}</code> 로 써요.`);
+          return vars[o.ref.name];
+        }
+        if (!o.ref.q && data[o.ref.name] !== undefined) err(`<code>${esc(o.ref.raw)}</code> 는 구조/인터널 테이블이라 값 하나로 쓸 수 없어요. 구조를 통째로 쓰려면 <code>FROM ${esc(o.ref.raw)}</code>`);
+        const c = colOf(o.ref); return row ? row[c.n] : null;
+      }
+    };
+    const likeRe = (pat) => new RegExp('^' + pat.replace(/[.+?^${}()|[\]\\*]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$');
+    const test = (c, row) => {
+      switch (c.op) {
+        case 'and': return test(c.l, row) && test(c.r, row);
+        case 'or': return test(c.l, row) || test(c.r, row);
+        case 'not': return !test(c.e, row);
+        case 'cmp': {
+          const a = ev(c.l, row), b = ev(c.r, row);
+          if (a === null || a === undefined || b === null || b === undefined) return false;
+          const k = cmpVals(a, b);
+          return { '=': k === 0, '<>': k !== 0, '<': k < 0, '>': k > 0, '<=': k <= 0, '>=': k >= 0 }[c.cmp];
+        }
+        case 'between': { const v = ev(c.e, row); const r = cmpVals(v, ev(c.lo, row)) >= 0 && cmpVals(v, ev(c.hi, row)) <= 0; return c.not ? !r : r; }
+        case 'in': { const v = ev(c.e, row); const r = c.list.some((o) => cmpVals(v, ev(o, row)) === 0); return c.not ? !r : r; }
+        case 'like': { const r = likeRe(c.pat).test(String(ev(c.e, row))); return c.not ? !r : r; }
+        case 'null': { const v = ev(c.e, row); const r = v === null || v === undefined; return c.not ? !r : r; }
+        case 'initial': { const v = ev(c.e, row); const r = v === null || v === '' || v === 0; return c.not ? !r : r; }
+      }
+    };
+    const setVal = (c, v) => {
+      if (c.num) { const n = Number(v); if (v === '' || v === null || isNaN(n)) err(`<code>${c.n.toLowerCase()}</code> 는 숫자 필드라 숫자 값이 와야 해요.`); return n; }
+      return v === null || v === undefined ? '' : String(v);
+    };
+    const getSrc = () => {
+      const s = d.src, v = data[s.name];
+      if (v === undefined) err(`<code>${esc(s.raw)}</code> 는 선언되지 않았어요. 주어진 선언: ${Object.keys(data).map((k) => '<code>' + k.toLowerCase() + '</code>').join(', ') || '없음'}`);
+      if (s.kind === 'itab' && !Array.isArray(v)) err(`<code>${esc(s.raw)}</code> 는 한 줄짜리 <b>구조</b>예요. <code>FROM TABLE</code> 이 아니라 <code>FROM ${esc(s.raw)}</code> 로 써요.`);
+      if (s.kind === 'wa' && Array.isArray(v)) err(`<code>${esc(s.raw)}</code> 는 여러 줄짜리 <b>인터널 테이블</b>이에요. <code>FROM TABLE ${esc(s.raw)}</code> 로 써요.`);
+      return (Array.isArray(v) ? v : [v]).map((w) => { const o = {}; cols.forEach((c) => { const x = w[c.n]; o[c.n] = x === undefined ? (c.num ? 0 : '') : setVal(c, x); }); return o; });
+    };
+    const idx = (k) => rows.findIndex((r) => kOf(r) === k);
+    let subrc = 0, dbcnt = 0;
+    if (d.where) rows.forEach((r) => test(d.where, r));            // 필드 이름 검사
+    if (d.dml === 'INSERT') {
+      const add = [];
+      getSrc().forEach((w) => {
+        const k = kOf(w);
+        if (idx(k) >= 0 || add.some((a) => kOf(a) === k)) {
+          if (d.src.kind === 'wa' || d.accDup) { subrc = 4; return; }
+          err(`<b>덤프 발생!</b> 키가 같은 행(${keys.map((c) => esc(w[c.n])).join(' / ')})이 이미 있어요 (DBSQL_DUPLICATE_KEY_ERROR). 여러 줄 INSERT 는 중복이 하나라도 있으면 프로그램이 멈춰요. 있으면 바꾸고 없으면 추가하려면 <code>MODIFY</code> 를 써요.`);
+        }
+        add.push(w);
+      });
+      rows.push(...add); dbcnt = add.length; if (!dbcnt) subrc = 4;
+    } else if (d.dml === 'UPDATE' && d.set) {
+      d.set.forEach((s) => colOf(s.col));
+      rows.forEach((r, i) => {
+        if (d.where && !test(d.where, r)) return;
+        const nv = { ...r };
+        d.set.forEach((s) => { const c = colOf(s.col); nv[c.n] = setVal(c, ev(s.e, r)); });
+        rows[i] = nv; dbcnt++;
+      });
+      subrc = dbcnt ? 0 : 4;
+    } else if (d.dml === 'UPDATE' || d.dml === 'MODIFY') {
+      let miss = 0;
+      getSrc().forEach((w) => {
+        const i = idx(kOf(w));
+        if (i >= 0) { rows[i] = w; dbcnt++; }
+        else if (d.dml === 'MODIFY') { rows.push(w); dbcnt++; }
+        else miss++;
+      });
+      subrc = miss ? 4 : 0;
+    } else {
+      if (d.src) {
+        let miss = 0;
+        getSrc().forEach((w) => { const i = idx(kOf(w)); if (i >= 0) { rows.splice(i, 1); dbcnt++; } else miss++; });
+        subrc = miss ? 4 : 0;
+      } else {
+        const keep = rows.filter((r) => d.where && !test(d.where, r));
+        dbcnt = rows.length - keep.length; rows.splice(0, rows.length, ...keep);
+        subrc = dbcnt ? 0 : 4;
+      }
+    }
+    return { table: tbl.name, cols, keys, before: tbl.rows, rows, subrc, dbcnt };
+  }
+  function diffRows(before, after, cols) {
+    const keys = cols.filter((c) => c.key);
+    const kOf = (r) => JSON.stringify(keys.map((c) => String(r[c.n] ?? '')));
+    const same = (a, b) => cols.every((c) => (c.num ? Number(a[c.n]) === Number(b[c.n]) : String(a[c.n]) === String(b[c.n])));
+    const bm = new Map(before.map((r) => [kOf(r), r])), am = new Map(after.map((r) => [kOf(r), r]));
+    const st = after.map((r) => { const b = bm.get(kOf(r)); return !b ? 'ins' : same(b, r) ? '' : 'upd'; });
+    const del = before.filter((r) => !am.has(kOf(r)));
+    return { st, del, kOf, same };
+  }
+  function gradeDml(sql, prob, MASTER) {
+    const tables = tablesFor(prob, MASTER);
+    const sd = parse(prob.sol, prob.mode), sr = runDml(sd, tables, prob);
+    let ud, ur;
+    try {
+      ud = parse(sql, prob.mode);
+      if (!ud.dml) err('이 문제는 <b>DB 변경</b> 문제예요. SELECT 가 아니라 <code>INSERT / UPDATE / MODIFY / DELETE</code> 로 써 주세요.');
+      ur = runDml(ud, tables, prob);
+    } catch (e) { if (e.sqlErr) return { status: 'error', msg: e.message }; throw e; }
+    if (!ud.hasDot) return { status: 'error', msg: 'ABAP 문장은 마침표(<code>.</code>)로 끝나야 해요. 문장 맨 끝에 <code>.</code> 을 붙여 주세요.' };
+    const notes = ['실제 프로그램에서는 DB를 바꾼 뒤 <code>COMMIT WORK.</code> 로 확정해요. (실패하면 <code>ROLLBACK WORK.</code>)'];
+    const toArr = (rs, cols) => rs.map((r) => cols.map((c) => r[c.n]));
+    const ok = ur.table === sr.table && sameMulti(toArr(ur.rows, sr.cols), toArr(sr.rows, sr.cols), sr.cols) && ur.subrc === sr.subrc;
+    if (ok) return { status: 'ok', notes, subrc: ur.subrc, dbcnt: ur.dbcnt };
+    const H = [];
+    if (ur.table !== sr.table) H.push(`바꿀 테이블은 <code>${sr.table.toLowerCase()}</code> 예요.`);
+    else {
+      const du = diffRows(sr.before, ur.rows, sr.cols), ds = diffRows(sr.before, sr.rows, sr.cols);
+      const chg = (x, rows) => rows.filter((r, i) => x.st[i]).map((r) => x.kOf(r)).concat(x.del.map((r) => x.kOf(r)));
+      const cu = chg(du, ur.rows), cs = chg(ds, sr.rows);
+      if (ud.dml === 'INSERT' && ur.subrc === 4) H.push('같은 키의 행이 이미 있어서 <b>INSERT 가 실패</b>했어요 (sy-subrc = 4). 있는 행을 바꾸려면 <code>UPDATE</code>, 있으면 바꾸고 없으면 추가하려면 <code>MODIFY</code>');
+      if (ud.dml === 'UPDATE' && ud.src && ur.subrc === 4) H.push('UPDATE 는 <b>이미 있는 행만</b> 바꿔요. 키가 없는 새 행은 추가되지 않아요 (sy-subrc = 4) → 있으면 수정, 없으면 추가는 <code>MODIFY</code>');
+      if (ds.del.length && !du.del.length) H.push('이 문제는 행을 <b>지우는</b> 문제예요 → <code>DELETE</code>');
+      if (!H.length) {
+        if (cu.length > cs.length) H.push(`정답은 <b>${cs.length}행</b>만 바뀌는데 <b>${cu.length}행</b>이 바뀌었어요 → WHERE 조건을 확인해 보세요.${!ud.where && !ud.src ? ' <b>WHERE 가 없으면 테이블 전체</b>가 바뀌어요!' : ''}`);
+        else if (cu.length < cs.length) H.push(`정답은 <b>${cs.length}행</b>이 바뀌어야 하는데 <b>${cu.length}행</b>만 바뀌었어요 → 조건이 너무 좁거나, 값 오타(대소문자·앞의 0)를 확인해 보세요.`);
+        else if (JSON.stringify([...cu].sort()) === JSON.stringify([...cs].sort())) {
+          const bad = new Set();
+          ur.rows.forEach((r) => { const s = sr.rows.find((x) => du.kOf(x) === du.kOf(r)); if (s) sr.cols.forEach((c) => { if (c.num ? Number(s[c.n]) !== Number(r[c.n]) : String(s[c.n]) !== String(r[c.n])) bad.add(c.n.toLowerCase()); }); });
+          H.push(`바뀐 행은 맞는데 <b>값</b>이 달라요 → <code>${[...bad].join(', ')}</code> 에 넣은 값이나 계산식(<code>필드 = 필드 - 값</code>)을 확인해 보세요.`);
+        } else H.push('바뀐 행이 정답과 달라요 → WHERE 조건(어떤 행을 고를지)을 확인해 보세요.');
+      }
+      if (!H.length && ur.subrc !== sr.subrc) H.push(`sy-subrc 가 달라요 (내 결과 ${ur.subrc} / 정답 ${sr.subrc}).`);
+    }
+    return { status: 'wrong', hints: H.slice(0, 3), notes: [], subrc: ur.subrc, dbcnt: ur.dbcnt };
+  }
+
   function tablesFor(prob, MASTER) {
     return prob.tables.map((ts) => {
       const m = MASTER[ts.t];
@@ -632,10 +878,12 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
   }
   function execInto(sql, prob, tables) {
     const ast = parse(sql, prob.mode);
+    if (ast.dml) err('이 문제는 <b>조회(SELECT)</b> 문제예요. DB를 바꾸는 문장 말고 <code>SELECT</code> 로 써 주세요.');
     const res = run(ast, tables, prob.vars);
     return { ast, res, into: intoTarget(ast, res, prob.target, prob.mode) };
   }
   function grade(sql, prob, MASTER) {
+    if (prob.dml) return gradeDml(sql, prob, MASTER);
     const tables = tablesFor(prob, MASTER);
     const sol = execInto(prob.sol, prob, tables);
     const comps = prob.target.comps;
@@ -648,7 +896,11 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
     if (ok) return { status: 'ok', notes, rows: u.into.rows };
     return { status: 'wrong', hints: diagnose(u.ast, sol.ast, u.into, sol.into.rows, prob, tables), notes, rows: u.into.rows };
   }
-  function expected(prob, MASTER) { const tables = tablesFor(prob, MASTER); return { tables, rows: execInto(prob.sol, prob, tables).into.rows }; }
+  function expected(prob, MASTER) {
+    const tables = tablesFor(prob, MASTER);
+    if (prob.dml) { const r = runDml(parse(prob.sol, prob.mode), tables, prob); return { tables, dml: { ...r, diff: diffRows(r.before, r.rows, r.cols) } }; }
+    return { tables, rows: execInto(prob.sol, prob, tables).into.rows };
+  }
 
   G.Engine = { parse, run, grade, expected, tablesFor };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -693,9 +945,16 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
       ['V001', 'LH', '0001', 12], ['V001', 'LH', '0002', 15], ['V002', 'LH', '0003', 10], ['V003', 'UA', '0001', 9], ['V003', 'UA', '0002', 0]] },
     BKPF: { label: '회계전표 헤더 (FI)', cols: [K('BUKRS', '회사코드'), K('BELNR', '전표번호'), K('GJAHR', '회계연도'), C('BLART', '전표유형'), C('BLDAT', '증빙일')], rows: [
       ['1000', '1900000001', '2026', 'KR', '20261102'], ['1000', '1900000002', '2026', 'SA', '20261105'], ['1000', '1900000003', '2026', 'KR', '20261110'], ['1000', '1900000004', '2026', 'DR', '20261115']] },
+    ZTDT1DOCH: { label: '결재 헤더 (1조 POU)', cols: [K('DOCNO', '문서번호'), C('DRAFTEMPID', '기안자'), C('ACCTCD', '계정 코드'), C('DOCST', '결재 상태'), C('TOTAL', '합계', NUM), C('NOTE', '비고')], rows: [
+      ['0000000001', 'E0014', '1200', 'S', 188000, ''], ['0000000002', 'E0010', '1200', 'A', 600000, ''], ['0000000003', 'E0009', '1200', 'J', 800000, ''], ['0000000004', 'E0009', '1200', 'D', 800000, '참석자 명단 첨부'],
+      ['0000000005', 'E0006', '1100', 'D', 39000, ''], ['0000000006', 'E0006', '1200', 'D', 54000, ''], ['0000000007', 'E0013', '1100', 'A', 28000, ''], ['0000000008', 'E0011', '1100', 'D', 15000, '']] },
   };
   // comps helper: [name, label, num?, dec?]
   const cp = (...a) => a.map((x) => (typeof x === 'string' ? { n: x.toUpperCase() } : { n: x[0].toUpperCase(), num: !!x[1], dec: x[2] }));
+  const av = (x) => (typeof x === 'number' ? String(x) : `'${x}'`);
+  const waDecl = (nm, tab, o) => `DATA ${nm} TYPE ${tab}.\n\n` + Object.entries(o).map(([k, x]) => `${nm}-${k.toLowerCase()} = ${av(x)}.`).join('\n');
+  const tabDecl = (gt, gs, tab, list) => `DATA: ${gt} TYPE TABLE OF ${tab},\n      ${gs} TYPE ${tab}.\n\n` + list.map((o) => Object.entries(o).map(([k, x]) => `${gs}-${k.toLowerCase()} = ${av(x)}.`).join('\n') + `\nAPPEND ${gs} TO ${gt}.`).join('\n\n');
+  const DML_CARD = '📘 <b>DB 변경 4형제</b>: <code>INSERT</code> 추가 · <code>UPDATE</code> 수정 · <code>MODIFY</code> 있으면 수정, 없으면 추가 · <code>DELETE</code> 삭제. 실행 결과는 <code>sy-subrc</code>(0 성공 / 4 실패)와 <code>sy-dbcnt</code>(바뀐 행 수)로 확인해요.<br>';
   const types = (ty, fields) => `TYPES: BEGIN OF ${ty},\n${fields.map((f) => `         ${f[0].padEnd(10)} TYPE ${f[1]},`).join('\n')}\n       END OF ${ty}.\n`;
 
   const P = [
@@ -909,6 +1168,62 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
       target: { name: 'gt_valid', kind: 'table', comps: cp(['valid_sum', 1], 'carrid', 'connid', 'fldate') },
       sol: "SELECT a~carrid a~connid a~fldate SUM( a~zpoqty ) AS valid_sum FROM ztd01mealpo AS a INNER JOIN ztd01vmeal AS b ON a~zvendid = b~zvendid AND a~carrid = b~carrid AND a~mealnumber = b~mealnumber INTO CORRESPONDING FIELDS OF TABLE gt_valid WHERE a~zpostat IN ('O', 'G') AND b~zunitprice > 0 GROUP BY a~carrid a~connid a~fldate.",
       hints: ['VMEAL 의 키는 3개(ZVENDID, CARRID, MEALNUMBER) → ON 도 3개 다 써야 행이 안 늘어나요. INNER JOIN 이라 계약 없는 발주(V009)는 자동으로 빠져요.', "<code>SELECT ... SUM( a~zpoqty ) AS valid_sum ... ON a~zvendid = b~zvendid AND a~carrid = b~carrid AND a~mealnumber = b~mealnumber INTO CORRESPONDING FIELDS OF TABLE gt_valid WHERE a~zpostat IN ( 'O', 'G' ) AND b~zunitprice > 0 GROUP BY a~carrid a~connid a~fldate.</code>"] },
+    /* ---------- DB 변경 (INSERT / UPDATE / MODIFY / DELETE) ---------- */
+    { cat: 'dml', dml: true, lv: '기본', note: DML_CARD + '구조(한 줄)를 테이블에 넣을 땐 <code>INSERT 테이블 FROM 구조.</code> 같은 키가 이미 있으면 추가되지 않고 <code>sy-subrc = 4</code>.',
+      q: '새 학생(<b>S006 한지민</b>)이 담긴 gs_student 를 ZSTUDENT 에 <b>추가</b>하세요.',
+      tables: [{ t: 'ZSTUDENT' }], data: { GS_STUDENT: { STUDID: 'S006', NAME: '한지민', MAJOR: '경영', GRADE: 2 } },
+      given: waDecl('gs_student', 'zstudent', { STUDID: 'S006', NAME: '한지민', MAJOR: '경영', GRADE: 2 }),
+      sol: 'INSERT zstudent FROM gs_student.',
+      hints: ['넣을 값은 이미 구조 <code>gs_student</code> 에 다 들어 있어요. 구조를 통째로 넣는 문장은 <code>INSERT 테이블 FROM 구조</code> 예요.', '테이블 이름은 <code>zstudent</code>, 구조 이름은 <code>gs_student</code>. SELECT 와 달리 INTO · WHERE 가 없어요.', '<code>INSERT ________ FROM gs_student.</code>'] },
+    { cat: 'dml', dml: true, lv: '기본', note: DML_CARD + '여러 줄은 <code>FROM TABLE 인터널테이블</code>. 키가 겹치는 줄이 <b>하나라도</b> 있으면 덤프가 나요.',
+      q: 'gt_score 에 담긴 <b>성적 2건</b>을 ZSCORE 에 <b>한 번에</b> 추가하세요.',
+      tables: [{ t: 'ZSCORE' }], data: { GT_SCORE: [{ STUDID: 'S005', SUBJID: 'B01', SCORE: 92 }, { STUDID: 'S005', SUBJID: 'B02', SCORE: 81 }] },
+      given: tabDecl('gt_score', 'gs_score', 'zscore', [{ STUDID: 'S005', SUBJID: 'B01', SCORE: 92 }, { STUDID: 'S005', SUBJID: 'B02', SCORE: 81 }]),
+      sol: 'INSERT zscore FROM TABLE gt_score.',
+      hints: ['41번은 구조 한 줄이었는데, 이번엔 <b>인터널 테이블(여러 줄)</b>이에요. 이럴 땐 FROM 뒤에 <code>TABLE</code> 을 붙여요.', '형태: <code>INSERT 테이블 FROM TABLE 인터널테이블.</code>', '<code>INSERT zscore FROM _____ gt_score.</code>'] },
+    { cat: 'dml', dml: true, lv: '기본', note: DML_CARD + '필드 일부만 바꿀 땐 <code>UPDATE 테이블 SET 필드 = 값 WHERE 조건.</code> ⚠️ WHERE 를 빼먹으면 <b>전체 행</b>이 바뀌어요.',
+      q: "학번 <b>'S002'</b> 학생의 학년을 <b>3</b>으로 바꾸세요.",
+      tables: [{ t: 'ZSTUDENT' }], given: '" 선언 없이 값을 직접 써요',
+      sol: "UPDATE zstudent SET grade = 3 WHERE studid = 'S002'.",
+      hints: ['무엇을 바꿀지는 <code>SET 필드 = 값</code>, 어느 행을 바꿀지는 <code>WHERE</code> 로 정해요. WHERE 는 SELECT 때랑 똑같이 써요.', "숫자는 따옴표 없이 <code>3</code>, 문자는 <code>'S002'</code> 처럼 작은따옴표.", "<code>UPDATE zstudent SET grade = _ WHERE studid = 'S002'.</code>"] },
+    { cat: 'dml', dml: true, lv: '응용', note: DML_CARD + '원래 값에서 빼거나 더할 땐 <code>필드 = 필드 - 값</code>. 바뀐 행 수는 <code>sy-dbcnt</code> 로 확인해요.',
+      q: '<b>LH</b> 항공편의 가격을 모두 <b>50 내리세요</b>.',
+      tables: [{ t: 'SFLIGHT' }], given: '" 선언 없이 값을 직접 써요',
+      sol: "UPDATE sflight SET price = price - 50 WHERE carrid = 'LH'.",
+      hints: ['"50 내리기" = 지금 가격에서 50 빼기 → SET 오른쪽에 <b>자기 자신</b>을 써요: <code>price = price - 50</code>', '연산자(<code>-</code>) 앞뒤는 꼭 띄어 써요. LH 항공편만 바꿔야 하니까 WHERE 는 carrid 로.', "<code>UPDATE sflight SET price = _____ - 50 WHERE carrid = 'LH'.</code>"] },
+    { cat: 'dml', dml: true, lv: '응용', note: DML_CARD + 'SET 뒤에 <code>필드 = 값</code> 을 여러 개 이어 쓸 수 있어요 (클래식은 띄어쓰기로 구분, 콤마도 가능). 딱 한 행만 바꾸려면 <b>키 필드를 전부</b> WHERE 에.',
+      q: '<b>UA 0941 (2026-11-24)</b> 항공편의 최대 좌석을 <b>200</b>으로, 예약 좌석은 <b>5석 늘리세요</b>.',
+      tables: [{ t: 'SFLIGHT' }], given: '" 선언 없이 값을 직접 써요',
+      sol: "UPDATE sflight SET seatsmax = 200 seatsocc = seatsocc + 5 WHERE carrid = 'UA' AND connid = '0941' AND fldate = '20261124'.",
+      hints: ['바꿀 필드가 2개 → <code>SET seatsmax = 200 seatsocc = seatsocc + 5</code> 처럼 이어서 써요.', "SFLIGHT 의 키는 CARRID, CONNID, FLDATE 3개예요. WHERE 에 3개를 AND 로 연결해요. 날짜는 <code>'20261124'</code>", "<code>UPDATE sflight SET seatsmax = 200 seatsocc = seatsocc + 5 WHERE carrid = 'UA' AND connid = '____' AND fldate = '20261124'.</code>"] },
+    { cat: 'dml', dml: true, lv: '응용', note: DML_CARD + '<code>UPDATE 테이블 FROM 구조.</code> 는 구조의 <b>키 값</b>(CARRID)으로 바꿀 행을 찾아서 나머지 필드를 <b>통째로</b> 덮어써요. WHERE 를 안 써요.',
+      q: 'gs_carr 에 담긴 값으로 <b>JL</b> 항공사 정보를 통째로 바꾸세요.',
+      tables: [{ t: 'SCARR' }], data: { GS_CARR: { CARRID: 'JL', CARRNAME: 'JAL Japan Airlines', CURRCODE: 'JPY' } },
+      given: waDecl('gs_carr', 'scarr', { CARRID: 'JL', CARRNAME: 'JAL Japan Airlines', CURRCODE: 'JPY' }),
+      sol: 'UPDATE scarr FROM gs_carr.',
+      hints: ['바꿀 값이 구조에 다 들어 있으면 SET 을 하나하나 쓰지 않고 <code>FROM 구조</code> 로 한 번에 바꿔요.', '어느 행인지는 구조의 키(<code>gs_carr-carrid = JL</code>)가 알려줘요 → WHERE 필요 없음.', '<code>UPDATE scarr FROM _______.</code>'] },
+    { cat: 'dml', dml: true, lv: '응용', note: DML_CARD + '<code>MODIFY</code> = 키가 <b>있으면 UPDATE, 없으면 INSERT</b>. B02 는 이미 있고 B04 는 없어요. (INSERT 로 하면? UPDATE 로 하면? 직접 해 보세요)',
+      q: 'gt_subject 의 과목들을 ZSUBJECT 에 반영하세요. <b>있는 과목은 수정, 없는 과목은 추가</b>예요.',
+      tables: [{ t: 'ZSUBJECT' }], data: { GT_SUBJECT: [{ SUBJID: 'B02', SUBJNAME: 'SQL', CREDIT: 4 }, { SUBJID: 'B04', SUBJNAME: 'MM기초', CREDIT: 3 }] },
+      given: tabDecl('gt_subject', 'gs_subject', 'zsubject', [{ SUBJID: 'B02', SUBJNAME: 'SQL', CREDIT: 4 }, { SUBJID: 'B04', SUBJNAME: 'MM기초', CREDIT: 3 }]),
+      sol: 'MODIFY zsubject FROM TABLE gt_subject.',
+      hints: ['INSERT 는 이미 있는 B02 때문에 덤프, UPDATE 는 없는 B04 를 못 넣어요. 둘 다 되는 건 <code>MODIFY</code>.', '여러 줄이니까 42번처럼 <code>FROM TABLE</code>.', '<code>MODIFY zsubject FROM TABLE __________.</code>'] },
+    { cat: 'dml', dml: true, lv: '기본', note: DML_CARD + '조건으로 지울 땐 <code>DELETE FROM 테이블 WHERE 조건.</code> <b>FROM 이 테이블 앞</b>에 와요. 실무에선 지우기 전에 같은 WHERE 로 SELECT 해서 건수부터 확인해요.',
+      q: '<b>75점 미만</b> 성적을 모두 삭제하세요.',
+      tables: [{ t: 'ZSCORE' }], given: '" 선언 없이 값을 직접 써요',
+      sol: 'DELETE FROM zscore WHERE score < 75.',
+      hints: ['지우는 문장은 <code>DELETE</code>. 조건으로 지울 땐 <code>DELETE FROM 테이블 WHERE ...</code>', '"75점 미만" = 75 는 포함 안 함 → <code>&lt;</code> (<code>&lt;=</code> 아님)', '<code>DELETE FROM zscore WHERE score _ 75.</code>'] },
+    { cat: 'dml', dml: true, lv: '응용', note: DML_CARD + '<code>DELETE 테이블 FROM 구조.</code> 는 구조의 <b>키 필드 값</b>만 보고 그 행을 지워요. 그래서 키 4개만 채워도 돼요.',
+      q: 'gs_book 에 담긴 예약 <b>한 건</b>을 SBOOK 에서 삭제하세요.',
+      tables: [{ t: 'SBOOK' }], data: { GS_BOOK: { CARRID: 'UA', CONNID: '0941', FLDATE: '20261124', BOOKID: '00000302' } },
+      given: waDecl('gs_book', 'sbook', { CARRID: 'UA', CONNID: '0941', FLDATE: '20261124', BOOKID: '00000302' }),
+      sol: 'DELETE sbook FROM gs_book.',
+      hints: ['48번은 WHERE 로 지웠고, 이번엔 <b>구조</b>로 지워요. 이때는 FROM 이 <b>테이블 뒤</b>에 와요: <code>DELETE 테이블 FROM 구조</code>', 'WHERE 로 키 4개를 다 써도 결과는 같아요. 둘 다 정답!', '<code>DELETE sbook FROM _______.</code>'] },
+    { cat: 'dml', dml: true, lv: '응용', vars: { GV_NOTE: '검증완료' }, note: DML_CARD + '🧾 <b>이번 주 숙제 연결!</b> 1조 결재 헤더의 <b>비고(NOTE)</b>만 바꾸는 연습이에요. 클래식 문법에서는 SQL 안의 ABAP 변수를 <code>@</code> 없이 그대로 써요.',
+      q: '임시저장(<b>D</b>) 상태인 <b>중식(1100)</b> 문서의 비고를 변수 <b>gv_note</b> 값으로 바꾸세요.',
+      tables: [{ t: 'ZTDT1DOCH' }], given: "DATA gv_note TYPE ztdt1doch-note VALUE '검증완료'.",
+      sol: "UPDATE ztdt1doch SET note = gv_note WHERE docst = 'D' AND acctcd = '1100'.",
+      hints: ['바꿀 건 비고 하나 → <code>SET note = gv_note</code>. 값 대신 변수 이름을 그대로 써요 (따옴표 X).', "조건 2개: 상태가 <code>'D'</code> 이고 계정 코드가 <code>'1100'</code> → AND 로 연결.", "<code>UPDATE ztdt1doch SET note = _______ WHERE docst = 'D' AND acctcd = '1100'.</code>"] },
   ];
   P.forEach((p, i) => (p.no = i + 1));
   G.MASTER = MASTER; G.PROBLEMS = P;
@@ -918,19 +1233,19 @@ label.lb{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
 <script>
 {
 const E = window.Engine, P = window.PROBLEMS, M = window.MASTER;
-const CAT = { air: '항공사', stu: '학생', mod: '모듈 · MM/FI', new: '뉴 ABAP', adv: '심화' };
+const CAT = { air: '항공사', stu: '학생', mod: '모듈 · MM/FI', new: '뉴 ABAP', adv: '심화', dml: 'DB 변경' };
 const KEY = '<svg class="keyico" viewBox="0 0 16 16" aria-label="키 필드"><circle cx="5" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 8h7M12.5 8v3M15 8v2.2" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>';
 let st = { cur: 0, ans: {}, solved: {} };
 try { const s = JSON.parse(localStorage.getItem('abap-sql-30') || 'null'); if (s && typeof s === 'object') st = { ...st, ...s }; } catch (e) {}
 const save = () => { try { localStorage.setItem('abap-sql-30', JSON.stringify(st)); } catch (e) {} };
 const h = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v, c) => (c && c.num && c.dec ? Number(v).toFixed(c.dec) : v === null || v === undefined ? '' : String(v));
-const KWS = new Set('SELECT SINGLE DISTINCT FROM INTO TABLE CORRESPONDING FIELDS OF WHERE AND OR NOT IN BETWEEN LIKE IS NULL INITIAL GROUP BY HAVING ORDER ASCENDING DESCENDING ASC DESC UP TO ROWS INNER LEFT OUTER JOIN ON AS COUNT SUM AVG MAX MIN TYPES DATA BEGIN END TYPE DECIMALS EQ NE LT GT LE GE PRIMARY KEY ENDSELECT APPENDING'.split(' '));
+const KWS = new Set('SELECT SINGLE DISTINCT FROM INTO TABLE CORRESPONDING FIELDS OF WHERE AND OR NOT IN BETWEEN LIKE IS NULL INITIAL GROUP BY HAVING ORDER ASCENDING DESCENDING ASC DESC UP TO ROWS INNER LEFT OUTER JOIN ON AS COUNT SUM AVG MAX MIN TYPES DATA BEGIN END TYPE DECIMALS EQ NE LT GT LE GE PRIMARY KEY ENDSELECT APPENDING INSERT UPDATE MODIFY DELETE SET VALUES ACCEPTING DUPLICATE KEYS APPEND VALUE'.split(' '));
 const hl = (code) => String(code).replace(/('(?:[^'\n]|'')*'?)|("[^\n]*)|(^\*[^\n]*)|([A-Za-z_][A-Za-z0-9_\-\/]*)|([\s\S])/gm, (m, s, c1, c2, w) => s ? `<span class="lit">${h(s)}</span>` : (c1 || c2) ? `<span class="cmt">${h(m)}</span>` : w ? (KWS.has(w.toUpperCase()) ? `<span class="kw">${h(w)}</span>` : h(w)) : h(m));
 
-function tableHtml(cols, rows) {
+function tableHtml(cols, rows, cls) {
   const th = cols.map((c) => `<th class="${c.key ? 'k ' : ''}${c.num ? 'n' : ''}"><span class="fn">${c.key ? KEY : ''}${h(c.n)}</span>${c.l ? `<span class="fl">${h(c.l)}</span>` : ''}</th>`).join('');
-  const tr = rows.map((r) => `<tr>${cols.map((c, i) => `<td class="${c.num ? 'n' : ''}">${h(fmt(Array.isArray(r) ? r[i] : r[c.n], c))}</td>`).join('')}</tr>`).join('');
+  const tr = rows.map((r, ri) => `<tr${cls && cls[ri] ? ` class="${cls[ri]}"` : ''}>${cols.map((c, i) => `<td class="${c.num ? 'n' : ''}">${h(fmt(Array.isArray(r) ? r[i] : r[c.n], c))}</td>`).join('')}</tr>`).join('');
   return `<div class="scroll"><table><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></div>`;
 }
 function compsMeta(p, tables) {
@@ -945,9 +1260,15 @@ function compsMeta(p, tables) {
 function render() {
   const p = P[st.cur];
   const ex = E.expected(p, M);
-  const comps = compsMeta(p, ex.tables);
+  const comps = p.dml ? [] : compsMeta(p, ex.tables);
   const tablesHtml = ex.tables.map((t) => `<section class="tb"><h3><span class="mono">${t.name}</span><span>${h(t.label)}</span></h3>${tableHtml(t.cols, t.rows)}</section>`).join('');
-  const expLabel = p.target.inline ? `@DATA(${p.target.name})${p.target.kind === 'table' ? '' : ' (한 줄)'}` : p.target.kind === 'table' ? `인터널 테이블 ${p.target.name}` : p.target.kind === 'struct' ? `구조 ${p.target.name} (한 줄)` : `변수 ${p.target.name} (값 하나)`;
+  if (p.dml) {
+    const d = ex.dml, st = d.diff.st;
+    const n = (k) => st.filter((x) => x === k).length;
+    var expHtml = `<section class="tb exp"><h3><span>기대 결과 · 실행 후</span><span class="mono">${d.table}</span></h3>${tableHtml(ex.tables.find((t) => t.name === d.table).cols, d.rows, st)}
+      <div class="dmlst"><span>sy-subrc = <b>${d.subrc}</b></span><span>sy-dbcnt = <b>${d.dbcnt}</b></span>${n('ins') ? `<span><i class="sw" style="background:var(--tealbg)"></i>추가 ${n('ins')}행</span>` : ''}${n('upd') ? `<span><i class="sw" style="background:var(--amberbg)"></i>수정 ${n('upd')}행</span>` : ''}${d.diff.del.length ? `<span>삭제 ${d.diff.del.length}행 (표에서 빠짐)</span>` : ''}</div></section>`;
+  }
+  const expLabel = p.dml ? '' : p.target.inline ? `@DATA(${p.target.name})${p.target.kind === 'table' ? '' : ' (한 줄)'}` : p.target.kind === 'table' ? `인터널 테이블 ${p.target.name}` : p.target.kind === 'struct' ? `구조 ${p.target.name} (한 줄)` : `변수 ${p.target.name} (값 하나)`;
   document.getElementById('card').innerHTML = `
     <div class="qhead">
       <div class="meta"><span class="qno">${String(p.no).padStart(2, '0')}</span><span class="chip">${CAT[p.cat]}</span><span class="chip ${p.lv !== '기본' ? 'lv2' : ''}">${p.lv}</span>${st.solved[p.no] ? '<span class="solved">✓ 푼 문제</span>' : ''}</div>
@@ -956,15 +1277,15 @@ function render() {
     </div>
     <div class="grid">
       <div class="data">
-        <h2>사용할 테이블</h2>
+        <h2>${p.dml ? '사용할 테이블 · 실행 전' : '사용할 테이블'}</h2>
         ${tablesHtml}
-        <section class="tb exp"><h3><span>기대 결과</span><span class="mono">${h(expLabel)}</span></h3>${tableHtml(comps, ex.rows)}</section>
+        ${p.dml ? expHtml : `<section class="tb exp"><h3><span>기대 결과</span><span class="mono">${h(expLabel)}</span></h3>${tableHtml(comps, ex.rows)}</section>`}
       </div>
       <div class="edit"><div class="edit-in">
         <h2>주어진 선언</h2>
         <pre class="given">${hl(p.given)}</pre>
-        <label class="lb" for="sql">SELECT문을 작성하세요</label>
-        <div class="editor"><div class="inner"><div class="gutter" id="gut">1</div><div class="area"><pre id="hlpre" aria-hidden="true"></pre><textarea id="sql" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" placeholder="${p.mode === 'new' ? 'SELECT ..., ...&#10;  FROM ...&#10;  WHERE ...&#10;  INTO TABLE @... .' : 'SELECT ...&#10;  FROM ...&#10;  INTO ...&#10;  WHERE ... .'}"></textarea></div></div></div>
+        <label class="lb" for="sql">${p.dml ? 'DB 변경 문장을 작성하세요' : 'SELECT문을 작성하세요'}</label>
+        <div class="editor"><div class="inner"><div class="gutter" id="gut">1</div><div class="area"><pre id="hlpre" aria-hidden="true"></pre><textarea id="sql" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" placeholder="${p.dml ? 'UPDATE 테이블&#10;  SET 필드 = 값&#10;  WHERE ... .' : p.mode === 'new' ? 'SELECT ..., ...&#10;  FROM ...&#10;  WHERE ...&#10;  INTO TABLE @... .' : 'SELECT ...&#10;  FROM ...&#10;  INTO ...&#10;  WHERE ... .'}"></textarea></div></div></div>
         <div class="btns">
           <button class="primary" id="run">채점</button>
           <button id="hintb">힌트</button>
@@ -972,8 +1293,7 @@ function render() {
           <span class="kbd">Ctrl + Enter 로 채점</span>
         </div>
         <div class="fb" id="fb" role="status" aria-live="polite"></div>
-        <div class="hint" id="h1"><b class="t">힌트 1</b>${p.hints[0]}</div>
-        <div class="hint" id="h2"><b class="t">힌트 2</b>${p.hints[1]}</div>
+        ${p.hints.map((x, i) => `<div class="hint" id="h${i + 1}"><b class="t">힌트 ${i + 1}${i === p.hints.length - 1 ? ' · 빈칸 채우기' : ''}</b>${x}</div>`).join('')}
         <div class="hint ans" id="ans"><b class="t">정답 예시</b><pre>${hl(p.sol)}</pre></div>
       </div></div>
     </div>`;
@@ -988,7 +1308,7 @@ function render() {
   ta.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); check(); } });
   document.getElementById('run').onclick = check;
   let hs = 0;
-  document.getElementById('hintb').onclick = () => { hs = Math.min(hs + 1, 2); document.getElementById('h' + hs).classList.add('show'); if (hs === 2) document.getElementById('hintb').disabled = true; };
+  document.getElementById('hintb').onclick = () => { hs = Math.min(hs + 1, p.hints.length); document.getElementById('h' + hs).classList.add('show'); if (hs === p.hints.length) document.getElementById('hintb').disabled = true; };
   document.getElementById('ansb').onclick = () => document.getElementById('ans').classList.toggle('show');
   const sel = document.getElementById('jump'); sel.value = st.cur;
   ['prev', 'prev2'].forEach((id) => (document.getElementById(id).disabled = st.cur === 0));
@@ -1001,7 +1321,7 @@ function check() {
   try { g = E.grade(sql, p, M); } catch (e) { g = { status: 'error', msg: '채점 중 문제가 생겼어요. 문장을 다시 확인해 주세요.' }; }
   const notes = g.notes && g.notes.length ? `<div class="notes">참고: ${g.notes.join(' ')}</div>` : '';
   if (g.status === 'ok') {
-    fb.className = 'fb show ok'; fb.innerHTML = `<h4>정답이에요!</h4><div>결과 ${g.rows.length}행이 기대 결과와 같아요.</div>${notes}`;
+    fb.className = 'fb show ok'; fb.innerHTML = `<h4>정답이에요!</h4><div>${p.dml ? `실행 후 테이블이 기대 결과와 같아요. (sy-subrc = ${g.subrc}, sy-dbcnt = ${g.dbcnt})` : `결과 ${g.rows.length}행이 기대 결과와 같아요.`}</div>${notes}`;
     st.solved[p.no] = true; save(); fillJump();
   } else if (g.status === 'error') {
     fb.className = 'fb show err'; fb.innerHTML = `<h4>오류 · 문법이나 이름을 확인하세요</h4><div>${g.msg}</div>`;
@@ -1011,7 +1331,7 @@ function check() {
 }
 function fillJump() {
   const sel = document.getElementById('jump');
-  sel.innerHTML = P.map((p, i) => `<option value="${i}">${String(p.no).padStart(2, '0')} · ${{ air: '항공사', stu: '학생', mod: '모듈', new: '뉴 ABAP', adv: '심화' }[p.cat]}${st.solved[p.no] ? ' ✓' : ''}</option>`).join('');
+  sel.innerHTML = P.map((p, i) => `<option value="${i}">${String(p.no).padStart(2, '0')} · ${{ air: '항공사', stu: '학생', mod: '모듈', new: '뉴 ABAP', adv: '심화', dml: 'DB 변경' }[p.cat]}${st.solved[p.no] ? ' ✓' : ''}</option>`).join('');
   sel.value = st.cur;
 }
 const go = (i) => { st.cur = Math.max(0, Math.min(P.length - 1, i)); save(); render(); window.scrollTo({ top: 0 }); };
