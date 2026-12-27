@@ -7,11 +7,20 @@ SAP GUI를 브라우저로 여는 WebGUI(SAP GUI for HTML)에 접속하고, 크�
 | 기간 / 인원 | 2026.12.27 / 1명 |
 | 환경 | 교육용 SAP 서버 · Windows · Chrome · Claude in Chrome |
 | 연결 방식 | SICF 서비스 `/sap/bc/gui/sap/its/webgui` (HTTPS) |
-| 현재 상태 | 로그인, SE11 테이블 조회 동작 확인. 코드 입력 · 저장은 테스트 전 |
+| 현재 상태 | SE11 조회, SE38 프로그램 복사 · 코드 수정 · 저장 · 활성화 · 실행까지 확인. SPRO 컨피그는 테스트 전 |
 
 [![SE11](images/10_claude_se11.jpg)](images/10_claude_se11.jpg)
 
 Claude가 SE11에서 테이블을 조회한 화면입니다. `PSCNT`가 NUMC라서 SQL `SUM`을 쓸 수 없다는 점을 여기서 확인했습니다.
+
+## 프로그램 수정 테스트
+
+기존 ALV 리포트를 `$TMP`에 복사한 뒤, Claude가 SE38에서 FORM 2개를 GROUP BY 방식으로 교체하고 저장 · 활성화 · 실행했습니다.
+
+- 메인 프로그램, Include 5개, GUI Status, 화면을 함께 복사
+- 한글 주석과 문자열이 깨지지 않고 저장됨
+- 실행 결과 30건, 총계 7,612,500으로 기존 방식의 결과와 일치
+- 원본 프로그램은 수정하지 않음
 
 ## 구성
 
@@ -88,7 +97,7 @@ https://<서버 IP>:44300/sap/bc/gui/sap/its/webgui?sap-client=<클라이언트>
 | 비밀번호 | PC의 `.env`에 저장 | 사용자가 매번 직접 입력 |
 | 속도 | 긴 소스도 한 번에 조회 | 화면마다 몇 초 |
 | 컨피그 · 트랜잭션 | 어려움 | 적합 |
-| 확인한 범위 | 소스 조회 성공, 저장 실패(`invalid lock handle`) | 로그인 · SE11 조회 성공, 저장은 테스트 전 |
+| 확인한 범위 | 소스 조회 성공, 저장 실패(`invalid lock handle`) | SE11 조회, SE38 코드 저장 · 활성화 · 실행 성공 |
 
 - **소스 분석 · 코드 작성** → MCP. 여러 Include를 한 번에 읽고 비교할 수 있습니다.
 - **SPRO 컨피그 · 마스터 데이터 · 테이블 조회 · 실행 결과 확인** → WebGUI. 화면이 있는 작업은 대부분 가능합니다.
