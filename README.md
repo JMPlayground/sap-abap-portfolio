@@ -32,10 +32,13 @@ SAP ECC에서 개발한 ABAP 프로그램과 SAPUI5 앱을 모아 둔 저장소�
 
 ### Claude Code × SAP MCP 연동 · [보기](projects/claude-code-sap-mcp)
 
-Claude Code에 MCP 서버를 붙여 SAP ECC의 ABAP 소스를 자연어로 조회 · 분석하는 개발 환경입니다. (개인 작업)
+[![SAP MCP](projects/claude-code-sap-mcp/images/05_save_activate_result.png)](projects/claude-code-sap-mcp)
 
+Claude Code에 MCP 서버를 붙여 ABAP 소스를 자연어로 조회 · 수정하는 개발 환경입니다. (개인 작업)
+
+- S/4HANA에서 프로그램 생성 · 저장 · 활성화까지 확인, 단계별 연결 방법 정리
 - 오픈소스 MCP 서버 3종을 직접 연결해 비교
-- 쓰기 시 `invalid lock handle` 오류의 원인을 SAP 릴리스별 세션 처리 차이까지 추적
+- ECC 쓰기 시 `invalid lock handle` 오류의 원인을 SAP 릴리스별 세션 처리 차이까지 추적
 - 구버전 ECC에서 쓰기가 가능한 RFC 연결 방식 조사
 
 ### Claude × SAP WebGUI 연동 · [보기](projects/claude-chrome-sap-webgui)
