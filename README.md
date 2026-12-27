@@ -38,6 +38,16 @@ Claude Code에 MCP 서버를 붙여 SAP ECC의 ABAP 소스를 자연어로 조�
 - 쓰기 시 `invalid lock handle` 오류의 원인을 SAP 릴리스별 세션 처리 차이까지 추적
 - 구버전 ECC에서 쓰기가 가능한 RFC 연결 방식 조사
 
+### Claude × SAP WebGUI 연동 · [보기](projects/claude-chrome-sap-webgui)
+
+[![WebGUI](projects/claude-chrome-sap-webgui/images/10_claude_se11.jpg)](projects/claude-chrome-sap-webgui)
+
+브라우저로 연 SAP GUI(WebGUI)를 Claude가 직접 조작하게 한 환경입니다. (개인 작업)
+
+- DNS · HTTPS 로그온 티켓 · 인증서 문제를 차례로 찾아 접속
+- 화면 사진과 함께 따라 할 수 있는 접속 절차
+- MCP 방식과 용도 · 속도 · 확인 범위 비교
+
 ### ABAP SQL 50제 · [보기](mentoring/abap-sql-quiz)
 
 [![Quiz](mentoring/abap-sql-quiz/images/01_quiz_card.png)](mentoring/abap-sql-quiz)

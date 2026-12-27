@@ -80,4 +80,6 @@ Playwright MCP로 한국 · 동남아 채용 사이트의 SAP ABAP 공고를 모
 - `$TMP` 테스트 프로그램으로 생성 → 수정 → 활성화 검증
 - HTTP 쓰기가 실패하면 RFC 연결로 전환해 다시 검증
 
+화면 조작이 필요한 작업은 [WebGUI 방식](../claude-chrome-sap-webgui)으로 나눴습니다.
+
 접속 정보(`.env`, 토큰)는 저장소에 올리지 않습니다.
